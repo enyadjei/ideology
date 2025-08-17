@@ -1,0 +1,101 @@
+---
+title: "politicalideology"
+output: html_document
+date: "2025-08-14"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+getwd()
+
+library(dplyr)
+library(tidyverse)
+library(labelled)
+library(sjlabelled)
+library(haven)
+
+library(stringr)
+library(naniar) # check missingness 
+library(VIM)
+
+
+
+```
+
+## 
+
+```{r}
+
+afro22 <- read_sav("afro22.sav")
+
+
+# Step 1: Separate demographic and opinion sections
+ghdat_demo <- afro22 %>% 
+  select(Q1, Q13, Q100, Q84A, Q94, Q95, Q96) %>%
+  label_to_colnames() %>%
+  rename_with(~ str_trim(str_remove(str_replace_all(., "^\\s+|\\s+$", ""), "^Q.*?\\.")))
+
+ghdat_opinions <- afro22 %>%
+  select(Q15:Q20, Q21A:Q22C, Q27A:Q27C, Q51A, Q87B, Q87E)
+
+# Step 2: Combine back together before mutating
+ghdat <- bind_cols(ghdat_demo, ghdat_opinions) %>%
+  mutate(across(everything(), ~replace(., . %in% c(7, 8, 9, 9997, 9995, -1), NA))) %>%
+  
+  # Proceed with your recoding / filtering
+  filter(`Voting in the most recent national election` == 3, Age >= 22) %>%
+  
+  mutate(
+    education = factor(case_when(
+      `Education of respondent` %in% 0:3 ~ "Lower Education",
+      `Education of respondent` %in% 4:5 ~ "Secondary Education",
+      `Education of respondent` %in% 6:9 ~ "Higher Education"
+    ), levels = c("Lower Education", "Secondary Education", "Higher Education")),
+    
+    gender = factor(case_when(
+      `Gender of respondent` == 2 ~ "Female",
+      `Gender of respondent` == 1 ~ "Male"
+    ), levels = c("Female", "Male")),
+    
+    ethnicity = factor(case_when(
+      `Ethnic community, cultural group or tribe` == 260 ~ "Akan",
+      `Ethnic community, cultural group or tribe` == 261 ~ "Ewe",
+      `Ethnic community, cultural group or tribe` == 262 ~ "Ga",
+      `Ethnic community, cultural group or tribe` == 264 ~ "Guan",
+      `Ethnic community, cultural group or tribe` %in% c(263, 265:274) ~ "Northerner"
+    ), levels = c("Akan", "Ewe", "Ga", "Guan", "Northerner")),
+    
+    voteFor = case_when(
+      `Vote for which party` == 261 ~ "NDC",
+      `Vote for which party` == 262 ~ "NPP",
+      `Vote for which party` %in% c(260, 263:268) ~ "Other",
+      `Vote for which party` %in% c(9998, 9999) ~ "Undecided"
+    )
+  ) %>%
+  filter(voteFor %in% c("NDC", "NPP", "Undecided")) %>%
+  mutate(
+    voteFor = factor(voteFor, levels = c("Undecided", "NDC", "NPP")),
+    religion = factor(case_when(
+      `Religion of respondent` %in% c(1:17, 30:33) ~ "Christian",
+      `Religion of respondent` %in% 18:24 ~ "Muslim",
+      `Religion of respondent` %in% c(0, 25:29, 34) ~ "Other"
+    ), levels = c("Christian", "Muslim", "Other"))
+  ) %>%
+  select(Age, gender, education, ethnicity, religion, voteFor, everything())  # reorder for clarity
+
+```
+
+## Missingness
+```{r , echo=FALSE}
+vis_miss(ghdat)
+miss_var_summary(ghdat)
+
+gh_imputed <- kNN(ghdat, k = 5)
+ghdat <- gh_imputed %>% 
+  select(1:30)
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
